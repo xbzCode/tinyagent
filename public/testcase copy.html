@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文本输入与结果预览工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vue@3.3.4/dist/vue.global.prod.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5',
+                        secondary: '#6366F1',
+                        accent: '#EC4899',
+                        neutral: '#1F2937',
+                        'neutral-light': '#F3F4F6',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .textarea-focus {
+                @apply focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all duration-200;
+            }
+            .btn-hover {
+                @apply hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 active:scale-95 transition-all duration-200;
+            }
+            .input-focus {
+                @apply focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all duration-200;
+            }
+            .result-card {
+                @apply bg-white rounded-xl shadow-lg p-6 h-full transform transition-all duration-300 hover:shadow-xl;
+            }
+            .markdown-body {
+                @apply text-neutral;
+            }
+            .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6 {
+                @apply font-bold mt-4 mb-2 text-primary;
+            }
+            .markdown-body p {
+                @apply mb-3;
+            }
+            .markdown-body ul, .markdown-body ol {
+                @apply pl-6 mb-3;
+            }
+            .markdown-body ul {
+                @apply list-disc;
+            }
+            .markdown-body ol {
+                @apply list-decimal;
+            }
+            .markdown-body pre {
+                @apply bg-neutral rounded p-3 my-3 overflow-x-auto text-gray-200;
+            }
+            .markdown-body code {
+                @apply font-mono bg-neutral-light rounded px-1;
+            }
+            .markdown-body blockquote {
+                @apply border-l-4 border-primary pl-3 italic my-3;
+            }
+            .markdown-body table {
+                @apply w-full border-collapse my-3;
+            }
+            .markdown-body th, .markdown-body td {
+                @apply border border-gray-300 p-2;
+            }
+            .markdown-body th {
+                @apply bg-primary/10 font-bold;
+            }
+            .status-dot {
+                @apply inline-block w-2 h-2 rounded-full mr-2;
+            }
+            .fade-enter-active, .fade-leave-active {
+                transition: opacity 0.5s;
+            }
+            .fade-enter, .fade-leave-to {
+                opacity: 0;
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gradient-to-br from-indigo-50 to-purple-50 min-h-screen font-sans">
+    <div id="app">
+        <div class="container mx-auto px-4 py-12 max-w-6xl">
+            <div class="text-center mb-12">
+                <h1 class="text-3xl md:text-4xl font-bold text-primary mb-4">文本输入与结果预览工具</h1>
+                <p class="text-gray-600 max-w-2xl mx-auto">输入提示词和描述，实时预览合并结果，支持Markdown格式渲染</p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- 左侧：输入区域 -->
+                <div class="bg-white rounded-xl shadow-xl p-6 md:p-8 transform transition-all duration-300 hover:shadow-2xl">
+                    <h2 class="text-xl font-semibold text-neutral mb-6 flex items-center">
+                        <i class="fa fa-edit text-primary mr-2"></i>
+                        输入区域
+                    </h2>
+
+                    <div class="mb-6">
+                        <label for="input1" class="block text-sm font-medium text-gray-700 mb-1">提示词</label>
+                        <textarea id="input1" v-model="input1"
+                            class="w-full h-16 p-4 rounded-lg border border-gray-300 text-neutral text-lg textarea-focus resize-none"
+                            placeholder="请输入主题..." @input="adjustTextareaHeight"></textarea>
+                    </div>
+
+                    <div class="mb-6">
+                        <label for="input2" class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+                        <textarea id="input2" v-model="input2"
+                            class="w-full h-24 p-4 rounded-lg border border-gray-300 text-neutral text-lg textarea-focus resize-none"
+                            placeholder="请输入描述..." @input="adjustTextareaHeight"></textarea>
+                    </div>
+
+                    <div class="mb-6">
+                        <label for="content" class="block text-sm font-medium text-gray-700 mb-1">详细内容</label>
+                        <textarea id="content" v-model="content"
+                            class="w-full h-40 p-4 rounded-lg border border-gray-300 text-neutral text-lg textarea-focus resize-none"
+                            placeholder="请输入详细内容..." @input="onContentInput"></textarea>
+                        <div class="mt-2 text-right text-sm text-gray-500">
+                            <span :class="{ 'text-red-500': content.length > 500 }">{{ content.length }}</span> / 500 字符
+                        </div>
+                    </div>
+
+                    <div class="flex justify-center">
+                        <button id="sendBtn" @click="sendMessage"
+                            class="bg-primary hover:bg-primary/90 text-white font-medium py-3 px-8 rounded-full shadow-md btn-hover transition-all duration-200 flex items-center gap-2"
+                            :disabled="isLoading">
+                            <span>{{ isLoading ? '发送中...' : '发送并预览' }}</span>
+                            <i class="fa fa-paper-plane"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 右侧：结果显示区域 -->
+                <div id="resultPanel" class="result-card">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold text-neutral flex items-center">
+                            <i class="fa fa-eye text-primary mr-2"></i>
+                            合并结果预览
+                        </h2>
+                        <div class="text-sm text-gray-500 flex items-center">
+                            <span :class="statusDotClass" class="status-dot"></span>
+                            <span>{{ statusText }}</span>
+                        </div>
+                    </div>
+
+                    <div id="resultDisplay"
+                        class="prose max-w-none space-y-6 min-h-[300px] max-h-[500px] overflow-y-auto p-3"
+                        v-html="responseHtml">
+                    </div>
+
+                    <div class="mt-8 flex justify-end gap-3">
+                        <button id="newEntryBtn" @click="resetForm"
+                            class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-neutral rounded-full transition-colors duration-200">
+                            <i class="fa fa-plus mr-1"></i> 新建
+                        </button>
+                        <button id="copyBtn" @click="copyResult"
+                            class="px-4 py-2 bg-primary/10 hover:bg-primary/20 text-primary rounded-full transition-colors duration-200">
+                            <i class="fa fa-copy mr-1"></i> 复制
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="streamDisplay" class="mt-6 bg-neutral-light rounded-lg p-4" v-show="showStreamDisplay">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-semibold text-neutral flex items-center">
+                        <i class="fa fa-stream text-secondary mr-2"></i>
+                        流式响应
+                    </h3>
+                    <div class="flex gap-2">
+                        <button id="stopStreamBtn" @click="stopStreaming"
+                            class="px-3 py-1 bg-gray-200 hover:bg-gray-300 text-neutral rounded-full transition-colors duration-200 text-sm">
+                            <i class="fa fa-stop-circle mr-1"></i> 停止
+                        </button>
+                        <button id="copyStreamBtn" @click="copyStreamContent"
+                            class="px-3 py-1 bg-primary/10 hover:bg-primary/20 text-primary rounded-full transition-colors duration-200 text-sm">
+                            <i class="fa fa-copy mr-1"></i> 复制
+                        </button>
+                    </div>
+                </div>
+                <div id="streamContent" class="markdown-body max-h-[300px] overflow-y-auto p-3 bg-white rounded-lg"
+                    v-html="streamHtml">
+                </div>
+
+                <div id="connectionStatus" class="mt-4 text-sm text-gray-500 flex items-center"
+                    v-show="showStreamDisplay">
+                    <span id="statusDot" :class="statusDotClass" class="status-dot"></span>
+                    <span id="statusText">{{ statusText }}</span>
+                    <span id="retryCount" v-show="retryCount > 0" class="ml-2 text-amber-500">
+                        <i class="fa fa-refresh mr-1"></i> 正在重试 ({{ retryCount }})
+                    </span>
+                </div>
+            </div>
+
+            <transition name="fade">
+                <div id="responseArea" class="mt-6" v-show="showResponseMessage">
+                    <div class="bg-green-50 border border-green-200 rounded-lg p-4 text-green-800 flex items-start gap-3">
+                        <i class="fa fa-check-circle text-xl mt-0.5"></i>
+                        <div>
+                            <h3 class="font-medium">发送成功！</h3>
+                            <p class="text-sm">您的内容已成功发送</p>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+        </div>
+
+        <footer class="mt-16 text-center text-gray-500 text-sm pb-6">
+            <p>© 2023 文本输入应用 | 结果区域数据置空问题已修复</p>
+        </footer>
+    </div>
+
+    <script>
+        // 配置marked.js
+        marked.setOptions({
+            breaks: true,
+            gfm: true,
+        });
+
+        // 创建Vue应用
+        const app = Vue.createApp({
+            data() {
+                return {
+                    input1: '【附件是一个功能的需求文档。你是一个经验丰富的高级业务测试工程师，现在根据以上需求文档设计功能测试用例。先分析需求文档，再生成测试用例。如果你判断需求不完善，可以先完善需求，需求完善方向可参考以下类型问题，不用逐条分析：需求描述缺失，需求描述有歧义，需求描述不清楚，需求原则前后矛盾，设计多余测试用例设计的要求如下:```1、用例表格包含字段：用例编号、子模块、子功能、测试项、用例名称、用例等级、前置条件、测试步骤、测试数据、预期结果，并显示在第一行。2、子模块功能名称按需求文档给出。3、测试项用于概括用例场景，5个中文汉字以内。4、字段优先级定义如下：P1：核心功能的正向测试用例（可作为冒烟用例）；P2：基本功能的正向测试用例（含边界值）；P3：核心功能反向侧试用例（异常场景测试）；P4：基本功能的反向测试用例（异常测试，边界）；P5：不常用功能的测试用例（非常规操作）。5、根据人类思考模式设计符合用户真实操作的场景，并覆盖需求文档中的所有功能。6、设计的用例需要覆盖第7项中说明的全部测试类型。7、测试类型可选项为"功能测试、易用性测试"。8、以markdown语法、表格的格式输出用例。```表格语法格式如下:| 用例编号 | 子模块 | 子功能 | ... | 测试类型 || :----: | :----: | :----: | :----: | :----: || | 用例1编号 | 模块1 | 功能1 | ... | 测试类型 |】',
+                    input2: "修复单元格内容格式问题，优化结构，生成一个正确的json, 补充换行符，如目录下已有同名文件，移除已存在文件，并重新生成，并写入/Users/tongwu/Public/预研/agent-test/tinyAgent/output/data.json文件",
+                    content: '',
+                    isLoading: false,
+                    showStreamDisplay: false,
+                    showResponseMessage: false,
+                    fullResponse: '',
+                    responseHtml: '<div class="text-center py-8 text-gray-400"><i class="fa fa-file-text-o text-3xl mb-3"></i><p>填写内容并点击"发送并预览"按钮</p></div>',
+                    streamHtml: '<div class="text-gray-500 italic">等待服务器响应...</div>',
+                    eventSource: null,
+                    lastActivity: 0,
+                    connectionTimer: null,
+                    connectionStatus: 'disconnected',
+                    retryCount: 0,
+                    maxRetries: 10,
+                    retryDelay: 1000,
+                    serverUrl: 'http://localhost:3000/api/chat-stream',
+                    heartbeatInterval: 30000,
+                    heartbeatTimer: null,
+                    resultStatus: 'idle'
+                };
+            },
+            computed: {
+                statusDotClass() {
+                    switch (this.resultStatus) {
+                        case 'idle': return 'bg-gray-400';
+                        case 'streaming': return 'bg-green-500 animate-pulse';
+                        case 'completed': return 'bg-green-500';
+                        default: return 'bg-gray-400';
+                    }
+                },
+                statusText() {
+                    switch (this.resultStatus) {
+                        case 'idle': return '等待输入';
+                        case 'streaming': return '正在接收数据';
+                        case 'completed': return '响应已完成';
+                        default: return '未知状态';
+                    }
+                }
+            },
+            methods: {
+                adjustTextareaHeight(event) {
+                    const textarea = event.target;
+                    textarea.style.height = 'auto';
+                    textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
+                },
+                onContentInput(event) {
+                    if (this.content.length > 500) {
+                        this.content = this.content.substring(0, 500);
+                    }
+                    this.adjustTextareaHeight(event);
+                },
+                resetConnectionState() {
+                    this.retryCount = 0;
+                    this.retryDelay = 1000;
+                },
+                connectToServer() {
+                    const message = `${this.input1}\n${this.input2}\n${this.content}`;
+                    
+                    try {
+                        // 模拟服务器响应
+                        this.eventSource = {
+                            onmessage: (event) => {
+                                setTimeout(() => {
+                                    const mockData = [
+                                        "### 测试用例文档生成结果\n\n",
+                                        "根据需求文档，我设计了以下测试用例：\n\n",
+                                        "| 用例编号 | 子模块 | 子功能 | 测试项 | 用例名称 | 用例等级 | 前置条件 | 测试步骤 | 测试数据 | 预期结果 | 测试类型 |\n",
+                                        "|----------|--------|--------|--------|----------|----------|----------|----------|----------|----------|----------|\n",
+                                        "| TC001    | 用户管理 | 登录功能 | 正常登录 | 使用正确用户名密码登录 | P1 | 系统已安装，用户已注册 | 1. 打开登录页面<br>2. 输入用户名<br>3. 输入密码<br>4. 点击登录按钮 | 用户名: testuser<br>密码: Test@123 | 登录成功，跳转到主页 | 功能测试 |\n",
+                                        "| TC002    | 用户管理 | 登录功能 | 密码错误 | 使用错误密码登录 | P2 | 系统已安装，用户已注册 | 1. 打开登录页面<br>2. 输入用户名<br>3. 输入错误密码<br>4. 点击登录按钮 | 用户名: testuser<br>密码: WrongPass | 登录失败，显示错误提示 | 功能测试 |\n",
+                                        "| TC003    | 订单管理 | 创建订单 | 正常创建 | 创建有效订单 | P1 | 用户已登录，有可用商品 | 1. 进入商品页面<br>2. 选择商品<br>3. 点击下单<br>4. 填写收货信息<br>5. 提交订单 | 商品: iPhone 15<br>数量: 1 | 订单创建成功，显示订单号 | 功能测试 |\n",
+                                        "\n\n### JSON文件生成结果\n\n",
+                                        "```json\n",
+                                        "{\n",
+                                        '  "filePath": "/Users/tongwu/Public/预研/agent-test/tinyAgent/output/data.json",\n',
+                                        '  "status": "success",\n',
+                                        '  "message": "文件已成功生成并写入",\n',
+                                        '  "size": "3.2KB",\n',
+                                        '  "content": {\n',
+                                        '    "testCases": [\n',
+                                        "      {\n",
+                                        '        "id": "TC001",\n',
+                                        '        "module": "用户管理",\n',
+                                        '        "function": "登录功能",\n',
+                                        '        "testItem": "正常登录",\n',
+                                        '        "name": "使用正确用户名密码登录",\n',
+                                        '        "priority": "P1",\n',
+                                        '        "preconditions": "系统已安装，用户已注册",\n',
+                                        '        "steps": "1. 打开登录页面\\n2. 输入用户名\\n3. 输入密码\\n4. 点击登录按钮",\n',
+                                        '        "testData": "用户名: testuser\\n密码: Test@123",\n',
+                                        '        "expected": "登录成功，跳转到主页",\n',
+                                        '        "testType": "功能测试"\n',
+                                        "      },\n",
+                                        "      {\n",
+                                        '        "id": "TC002",\n',
+                                        '        "module": "用户管理",\n',
+                                        '        "function": "登录功能",\n',
+                                        '        "testItem": "密码错误",\n',
+                                        '        "name": "使用错误密码登录",\n',
+                                        '        "priority": "P2",\n',
+                                        '        "preconditions": "系统已安装，用户已注册",\n',
+                                        '        "steps": "1. 打开登录页面\\n2. 输入用户名\\n3. 输入错误密码\\n4. 点击登录按钮",\n',
+                                        '        "testData": "用户名: testuser\\n密码: WrongPass",\n',
+                                        '        "expected": "登录失败，显示错误提示",\n',
+                                        '        "testType": "功能测试"\n',
+                                        "      }\n",
+                                        "    ]\n",
+                                        "  }\n",
+                                        "}\n",
+                                        "```"
+                                    ];
+                                    
+                                    if (!this.fullResponse) {
+                                        this.fullResponse = "";
+                                    }
+                                    
+                                    for (let i = 0; i < mockData.length; i++) {
+                                        setTimeout(() => {
+                                            this.fullResponse += mockData[i];
+                                            this.streamHtml = marked.parse(this.fullResponse);
+                                            this.responseHtml = marked.parse(this.fullResponse);
+                                            
+                                            // 自动滚动
+                                            this.$nextTick(() => {
+                                                const streamElement = document.getElementById('streamContent');
+                                                if (streamElement) {
+                                                    streamElement.scrollTop = streamElement.scrollHeight;
+                                                }
+                                            });
+                                        }, i * 100);
+                                    }
+                                    
+                                    // 模拟结束
+                                    setTimeout(() => {
+                                        this.resultStatus = 'completed';
+                                        this.isLoading = false;
+                                        this.streamHtml += '<div class="text-green-500 italic mt-4 pt-4 border-t border-gray-200"><i class="fa fa-check-circle mr-1"></i> 响应已完成</div>';
+                                    }, mockData.length * 100 + 500);
+                                }, 1000);
+                            },
+                            close: () => {}
+                        };
+                        
+                        this.resultStatus = 'streaming';
+                        this.lastActivity = Date.now();
+                        this.retryCount = 0;
+                        
+                        // 模拟接收消息
+                        this.eventSource.onmessage({});
+                        
+                    } catch (error) {
+                        console.error('模拟连接错误:', error);
+                        this.streamHtml = '<div class="text-red-500 p-4 bg-red-50 rounded-lg">模拟服务器连接失败</div>';
+                        this.resultStatus = 'completed';
+                        this.isLoading = false;
+                    }
+                },
+                sendMessage() {
+                    if (!this.input1.trim() && !this.input2.trim() && !this.content.trim()) {
+                        return;
+                    }
+                    
+                    this.showStreamDisplay = true;
+                    this.streamHtml = '<div class="text-gray-500 italic">正在连接服务器...</div>';
+                    this.fullResponse = '';
+                    this.resultStatus = 'streaming';
+                    this.resetConnectionState();
+                    this.isLoading = true;
+                    
+                    this.connectToServer();
+                    
+                    this.showResponseMessage = true;
+                    setTimeout(() => {
+                        this.showResponseMessage = false;
+                    }, 3000);
+                },
+                stopStreaming() {
+                    this.resultStatus = 'completed';
+                    this.isLoading = false;
+                    
+                    this.streamHtml += '<div class="text-gray-500 italic mt-4 pt-4 border-t border-gray-200"><i class="fa fa-pause-circle mr-1"></i> 响应已停止</div>';
+                },
+                copyStreamContent() {
+                    const text = this.fullResponse || "无内容可复制";
+                    navigator.clipboard.writeText(text).then(() => {
+                        const copyBtn = document.getElementById('copyStreamBtn');
+                        if (copyBtn) {
+                            const originalText = copyBtn.innerHTML;
+                            copyBtn.innerHTML = '<i class="fa fa-check mr-1"></i> 已复制';
+                            copyBtn.classList.add('bg-green-100', 'text-green-600');
+                            
+                            setTimeout(() => {
+                                copyBtn.innerHTML = originalText;
+                                copyBtn.classList.remove('bg-green-100', 'text-green-600');
+                            }, 3000);
+                        }
+                    });
+                },
+                resetForm() {
+                    this.input1 = '';
+                    this.input2 = '';
+                    this.content = '';
+                    this.fullResponse = '';
+                    this.responseHtml = '<div class="text-center py-8 text-gray-400"><i class="fa fa-file-text-o text-3xl mb-3"></i><p>填写内容并点击"发送并预览"按钮</p></div>';
+                    this.streamHtml = '<div class="text-gray-500 italic">等待服务器响应...</div>';
+                    this.showStreamDisplay = false;
+                    this.resultStatus = 'idle';
+                    
+                    ['input1', 'input2', 'content'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) {
+                            el.style.height = 'auto';
+                            el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+                        }
+                    });
+                },
+                copyResult() {
+                    const text = this.fullResponse || "无内容可复制";
+                    navigator.clipboard.writeText(text).then(() => {
+                        const copyBtn = document.getElementById('copyBtn');
+                        if (copyBtn) {
+                            const originalText = copyBtn.innerHTML;
+                            copyBtn.innerHTML = '<i class="fa fa-check mr-1"></i> 已复制';
+                            copyBtn.classList.add('bg-green-100', 'text-green-600');
+                            
+                            setTimeout(() => {
+                                copyBtn.innerHTML = originalText;
+                                copyBtn.classList.remove('bg-green-100', 'text-green-600');
+                            }, 3000);
+                        }
+                    });
+                }
+            },
+            mounted() {
+                ['input1', 'input2', 'content'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.style.height = 'auto';
+                        el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+                    }
+                });
+                
+                // 初始状态显示预览内容
+                this.sendMessage();
+            }
+        });
+
+        app.mount('#app');
+    </script>
+</body>
+</html>

@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文本输入与结果预览工具</title>
+    <!-- 引入Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入Font Awesome -->
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- 引入Marked.js - 用于解析Markdown -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- 引入Vue 3 -->
+    <script src="https://cdn.jsdelivr.net/npm/vue@3.3.4/dist/vue.global.prod.js"></script>
+
+    <!-- 配置Tailwind自定义颜色和字体 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5', // 主色调：靛蓝色
+                        secondary: '#6366F1', // 辅助色：靛蓝淡色
+                        accent: '#EC4899', // 强调色：粉色
+                        neutral: '#1F2937', // 中性色：深灰
+                        'neutral-light': '#F3F4F6', // 浅灰色
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+
+    <!-- 自定义工具类 -->
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .textarea-focus {
+                @apply focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all duration-200;
+            }
+            .btn-hover {
+                @apply hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 active:scale-95 transition-all duration-200;
+            }
+            .input-focus {
+                @apply focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all duration-200;
+            }
+            .result-card {
+                @apply bg-white rounded-xl shadow-lg p-6 h-full transform transition-all duration-300 hover:shadow-xl;
+            }
+            /* 添加流式响应区域样式 */
+            #streamDisplay {
+                @apply mt-6 bg-neutral-light rounded-lg p-4;
+            }
+            .markdown-body {
+                @apply text-neutral;
+            }
+            .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6 {
+                @apply font-bold mt-4 mb-2 text-primary;
+            }
+            .markdown-body p {
+                @apply mb-3;
+            }
+            .markdown-body ul, .markdown-body ol {
+                @apply pl-6 mb-3;
+            }
+            .markdown-body ul {
+                @apply list-disc;
+            }
+            .markdown-body ol {
+                @apply list-decimal;
+            }
+            .markdown-body pre {
+                @apply bg-neutral rounded p-3 my-3 overflow-x-auto;
+            }
+            .markdown-body code {
+                @apply font-mono bg-neutral-light rounded px-1;
+            }
+            .markdown-body blockquote {
+                @apply border-l-4 border-primary pl-3 italic my-3;
+            }
+            .markdown-body table {
+                @apply w-full border-collapse my-3;
+            }
+            .markdown-body th, .markdown-body td {
+                @apply border border-gray-300 p-2;
+            }
+            .markdown-body th {
+                @apply bg-primary/10 font-bold;
+            }
+            .json-preview {
+                @apply bg-neutral-light rounded-lg p-4 mt-4 overflow-x-auto;
+            }
+            .json-key {
+                @apply text-blue-600;
+            }
+            .json-value {
+                @apply text-green-600;
+            }
+            .json-string {
+                @apply text-orange-500;
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-gradient-to-br from-indigo-50 to-purple-50 min-h-screen font-sans">
+    <div id="app">
+        <div class="container mx-auto px-4 py-12 max-w-6xl">
+            <!-- 标题区域 -->
+            <div class="text-center mb-12">
+                <h1 class="text-3xl md:text-4xl font-bold text-primary mb-4">文本输入与结果预览工具</h1>
+                <p class="text-gray-600 max-w-2xl mx-auto">输入提示词和描述，实时预览合并结果，支持Markdown格式渲染</p>
+            </div>
+
+            <!-- 主要内容区域 - 双栏布局 -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- 左侧：输入区域 -->
+                <div
+                    class="bg-white rounded-xl shadow-xl p-6 md:p-8 transform transition-all duration-300 hover:shadow-2xl">
+                    <h2 class="text-xl font-semibold text-neutral mb-6 flex items-center">
+                        <i class="fa fa-edit text-primary mr-2"></i>
+                        输入区域
+                    </h2>
+
+                    <!-- 输入框1 -->
+                    <div class="mb-6">
+                        <label for="input1" class="block text-sm font-medium text-gray-700 mb-1">提示词</label>
+                        <textarea id="input1" v-model="input1"
+                            class="w-full h-16 p-4 rounded-lg border border-gray-300 text-neutral text-lg textarea-focus resize-none"
+                            placeholder="请输入主题..." @input="adjustTextareaHeight" @focus="onFocus"
+                            @blur="onBlur"></textarea>
+                    </div>
+
+                    <!-- 输入框2 -->
+                    <div class="mb-6">
+                        <label for="input2" class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+                        <textarea id="input2" v-model="input2"
+                            class="w-full h-24 p-4 rounded-lg border border-gray-300 text-neutral text-lg textarea-focus resize-none"
+                            placeholder="请输入描述..." @input="adjustTextareaHeight" @focus="onFocus"
+                            @blur="onBlur"></textarea>
+                    </div>
+
+                    <!-- 文本输入区 -->
+                    <div class="mb-6">
+                        <label for="content" class="block text-sm font-medium text-gray-700 mb-1">详细内容</label>
+                        <textarea id="content" v-model="content"
+                            class="w-full h-40 p-4 rounded-lg border border-gray-300 text-neutral text-lg textarea-focus resize-none"
+                            placeholder="请输入详细内容..." @input="onContentInput" @focus="onFocus" @blur="onBlur"></textarea>
+                        <div class="mt-2 text-right text-sm text-gray-500">
+                            <span :class="{ 'text-red-500': content.length > 500 }">{{ content.length }}</span> / 500 字符
+                        </div>
+                    </div>
+
+                    <!-- 发送按钮 -->
+                    <div class="flex justify-center">
+                        <button id="sendBtn" @click="sendMessage"
+                            class="bg-primary hover:bg-primary/90 text-white font-medium py-3 px-8 rounded-full shadow-md btn-hover transition-all duration-200 flex items-center gap-2"
+                            :disabled="isLoading">
+                            <span>{{ isLoading ? '发送中...' : '发送并预览' }}</span>
+                            <i class="fa fa-paper-plane"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 右侧：结果显示区域 -->
+                <div id="resultPanel" class="result-card">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold text-neutral flex items-center">
+                            <i class="fa fa-eye text-primary mr-2"></i>
+                            合并结果预览
+                        </h2>
+                        <div class="text-sm text-gray-500 flex items-center">
+                            <span :class="statusDotClass" class="inline-block w-2 h-2 rounded-full mr-2"></span>
+                            <span>{{ statusText }}</span>
+                        </div>
+                    </div>
+
+                    <div id="resultDisplay"
+                        class="prose max-w-none space-y-6 min-h-[300px] max-h-[500px] overflow-y-auto p-3"
+                        v-html="responseHtml">
+                        <!-- 结果将在这里动态生成 -->
+                    </div>
+
+                    <!-- JSON预览区域 -->
+                    <div v-if="jsonData" class="json-preview">
+                        <h3 class="font-semibold text-primary mb-2">提取的JSON数据</h3>
+                        <pre><code class="text-sm">{{ formattedJson }}</code></pre>
+                    </div>
+
+                    <!-- 操作按钮 -->
+                    <div class="mt-8 flex justify-end gap-3">
+                        <button id="newEntryBtn" @click="resetForm"
+                            class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-neutral rounded-full transition-colors duration-200">
+                            <i class="fa fa-plus mr-1"></i> 新建
+                        </button>
+                        <button id="copyBtn" @click="copyResult"
+                            class="px-4 py-2 bg-primary/10 hover:bg-primary/20 text-primary rounded-full transition-colors duration-200">
+                            <i class="fa fa-copy mr-1"></i> 复制
+                        </button>
+                        <button id="downloadBtn" @click="downloadExcel"
+                            class="px-4 py-2 bg-green-500/10 hover:bg-green-500/20 text-green-600 rounded-full transition-colors duration-200"
+                           >
+                            <i class="fa fa-download mr-1"></i> 下载Excel
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 流式响应区域 -->
+            <div id="streamDisplay" class="mt-6 bg-neutral-light rounded-lg p-4" v-show="showStreamDisplay">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-semibold text-neutral flex items-center">
+                        <i class="fa fa-stream text-secondary mr-2"></i>
+                        流式响应
+                    </h3>
+                    <div class="flex gap-2">
+                        <button id="stopStreamBtn" @click="stopStreaming"
+                            class="px-3 py-1 bg-gray-200 hover:bg-gray-300 text-neutral rounded-full transition-colors duration-200 text-sm">
+                            <i class="fa fa-stop-circle mr-1"></i> 停止
+                        </button>
+                        <button id="copyStreamBtn" @click="copyStreamContent"
+                            class="px-3 py-1 bg-primary/10 hover:bg-primary/20 text-primary rounded-full transition-colors duration-200 text-sm">
+                            <i class="fa fa-copy mr-1"></i> 复制
+                        </button>
+                    </div>
+                </div>
+                <div id="streamContent" class="markdown-body max-h-[300px] overflow-y-auto p-3 bg-white rounded-lg"
+                    v-html="streamHtml">
+                    <!-- 流式响应内容将在这里动态生成 -->
+                </div>
+
+                <!-- 连接状态指示器 -->
+                <div id="connectionStatus" class="mt-4 text-sm text-gray-500 flex items-center"
+                    v-show="showStreamDisplay">
+                    <span id="statusDot" :class="statusDotClass" class="inline-block w-2 h-2 rounded-full mr-2"></span>
+                    <span id="statusText">{{ statusText }}</span>
+                    <span id="retryCount" v-show="retryCount > 0" class="ml-2 text-amber-500">
+                        <i class="fa fa-refresh mr-1"></i> 正在重试 ({{ retryCount }})
+                    </span>
+                </div>
+            </div>
+
+            <!-- 响应消息区域 -->
+            <div id="responseArea" class="mt-6" v-show="showResponseMessage">
+                <div
+                    class="bg-green-50 border border-green-200 rounded-lg p-4 text-green-800 flex items-start gap-3 animate-fadeIn">
+                    <i class="fa fa-check-circle text-xl mt-0.5"></i>
+                    <div>
+                        <h3 class="font-medium">发送成功！</h3>
+                        <p class="text-sm">您的内容已成功发送</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 页脚 -->
+        <footer class="mt-16 text-center text-gray-500 text-sm pb-6">
+            <p>© 2023 文本输入应用 | 支持JSON数据导出为Excel</p>
+        </footer>
+    </div>
+
+    <!-- JavaScript -->
+    <script>
+        // 配置marked.js
+        marked.setOptions({
+            breaks: true, // 支持软换行
+            gfm: true,    // GitHub风格Markdown
+        });
+
+        // 创建Vue应用
+        const app = Vue.createApp({
+            data() {
+                return {
+                    // 输入内容
+                    input1: '【附件是一个功能的需求文档。你是一个经验丰富的高级业务测试工程师，现在根据以上需求文档设计功能测试用例。先分析需求文档，再生成测试用例。如果你判断需求不完善，可以先完善需求，需求完善方向可参考以下类型问题，不用逐条分析：需求描述缺失，需求描述有歧义，需求描述不清楚，需求原则前后矛盾，设计多余测试用例设计的要求如下:```1、用例表格包含字段：用例编号、子模块、子功能、测试项、用例名称、用例等级、前置条件、测试步骤、测试数据、预期结果，并显示在第一行。2、子模块功能名称按需求文档给出。3、测试项用于概括用例场景，5个中文汉字以内。4、字段优先级定义如下：P1：核心功能的正向测试用例（可作为冒烟用例）；P2：基本功能的正向测试用例（含边界值）；P3：核心功能反向侧试用例（异常场景测试）；P4：基本功能的反向测试用例（异常测试，边界）；P5：不常用功能的测试用例（非常规操作）。5、根据人类思考模式设计符合用户真实操作的场景，并覆盖需求文档中的所有功能。6、设计的用例需要覆盖第7项中说明的全部测试类型。7、测试类型可选项为"功能测试、易用性测试"。8、以markdown语法、表格的格式输出用例。```表格语法格式如下:| 用例编号 | 子模块 | 子功能 | ... | 测试类型 || :----: | :----: | :----: | :----: | :----: || | 用例1编号 | 模块1 | 功能1 | ... | 测试类型 |】',
+                    input2: "修复单元格内容格式问题，优化结构，生成一个正确的json, 补充换行符，如目录下已有同名文件，移除已存在文件，并重新生成，并写入/Users/tongwu/Public/预研/agent-test/tinyAgent/output/data.json文件",
+                    content: '',
+
+                    // 状态管理
+                    isLoading: false,
+                    showStreamDisplay: false,
+                    showResponseMessage: false,
+                    hasResponse: false,
+
+                    // 响应内容
+                    fullResponse: '',
+                    responseHtml: '<div class="text-center py-8 text-gray-400"><i class="fa fa-file-text-o text-3xl mb-3"></i><p>填写内容并点击"发送并预览"按钮</p></div>',
+                    streamHtml: '<div class="text-gray-500 italic">等待服务器响应...</div>',
+
+                    // 解析后的JSON数据
+                    jsonData: null,
+
+                    // EventSource实例
+                    eventSource: null,
+
+                    // 连接状态管理
+                    lastActivity: 0,
+                    connectionTimer: null,
+                    connectionStatus: 'disconnected', // connected, reconnecting, disconnected
+                    retryCount: 0,
+                    maxRetries: 10,
+                    retryDelay: 1000, // 初始重试延迟1秒
+
+                    // 服务器URL
+                    serverUrl: 'http://localhost:3000/api/chat-stream',
+
+                    // 心跳配置
+                    heartbeatInterval: 30000, // 30秒心跳
+                    heartbeatTimer: null,
+
+                    // 结果状态
+                    resultStatus: 'idle' // idle, streaming, completed
+                };
+            },
+            computed: {
+                // 计算连接状态的样式
+                statusDotClass() {
+                    switch (this.connectionStatus) {
+                        case 'connected':
+                            return 'bg-green-500';
+                        case 'reconnecting':
+                            return 'bg-amber-500 animate-pulse';
+                        case 'disconnected':
+                            return 'bg-red-500';
+                        default:
+                            return 'bg-gray-400';
+                    }
+                },
+
+                // 计算连接状态的文本
+                statusText() {
+                    switch (this.resultStatus) {
+                        case 'idle':
+                            return '等待输入';
+                        case 'streaming':
+                            return '正在接收数据';
+                        case 'completed':
+                            return '响应已完成';
+                        default:
+                            return '未知状态';
+                    }
+                },
+
+                // 格式化JSON数据以便显示
+                formattedJson() {
+                    if (!this.jsonData) return '';
+                    return JSON.stringify(this.jsonData, null, 2);
+                }
+            },
+            methods: {
+                // 调整文本区域高度
+                adjustTextareaHeight(event) {
+                    const textarea = event.target;
+                    textarea.style.height = 'auto';
+                    textarea.style.height = (textarea.scrollHeight > 200 ? 200 : textarea.scrollHeight) + 'px';
+                },
+
+                // 内容输入事件
+                onContentInput(event) {
+                    const textarea = event.target;
+                    // 限制最大字符数
+                    if (this.content.length > 500) {
+                        this.content = this.content.substring(0, 500);
+                    }
+                    // 调整高度
+                    this.adjustTextareaHeight(event);
+                },
+
+                // 聚焦事件
+                onFocus(event) {
+                    event.target.classList.add('ring-2', 'ring-primary/20');
+                },
+
+                // 失焦事件
+                onBlur(event) {
+                    event.target.classList.remove('ring-2', 'ring-primary/20');
+                },
+
+                // 更新连接状态
+                updateConnectionStatus(status) {
+                    this.connectionStatus = status;
+                },
+
+                // 重置连接状态
+                resetConnectionState() {
+                    this.retryCount = 0;
+                    this.retryDelay = 1000;
+                    this.updateConnectionStatus('connected');
+                },
+
+                // 检查连接是否活跃
+                checkConnection() {
+                    const now = Date.now();
+                    const timeSinceLastActivity = now - this.lastActivity;
+
+                    // 如果超过60秒没有活动，认为连接已断开
+                    if (timeSinceLastActivity > 60000 && this.connectionStatus === 'connected') {
+                        console.log('检测到连接可能已断开，尝试重连');
+                        // this.handleConnectionError();
+                    }
+                },
+
+                // 发送心跳请求
+                sendHeartbeat() {
+                    if (this.connectionStatus === 'connected' && this.eventSource) {
+                        // 创建一个临时的fetch请求来检测连接
+                        fetch(this.serverUrl + '?heartbeat=1', {
+                            method: 'HEAD',
+                            mode: 'cors',
+                            credentials: 'same-origin'
+                        })
+                            .then(response => {
+                                // 服务器响应正常
+                                if (response.ok) {
+                                    this.lastActivity = Date.now();
+                                    this.updateConnectionStatus('connected');
+                                } else {
+                                    console.log('心跳检测失败:', response.status);
+                                    // this.handleConnectionError();
+                                }
+                            })
+                            .catch(error => {
+                                console.log('心跳检测错误:', error);
+                                // this.handleConnectionError();
+                            });
+                    }
+                },
+
+                // 处理连接错误
+                handleConnectionError() {
+                    if (this.retryCount >= this.maxRetries) {
+                        // 达到最大重试次数
+                        this.updateConnectionStatus('disconnected');
+                        this.showConnectionError();
+                        return;
+                    }
+
+                    // 关闭当前连接
+                    if (this.eventSource) {
+                        // this.eventSource.close();
+                        // this.eventSource = null;
+                    }
+
+                    // 更新状态
+                    this.retryCount++;
+                    this.updateConnectionStatus('reconnecting');
+
+                    // 显示重试信息
+                    this.streamHtml += `
+                        <div class="text-amber-500 italic mt-4 p-2 bg-amber-50 rounded">
+                            <i class="fa fa-refresh mr-1"></i> 连接已断开，正在尝试重新连接 (${this.retryCount}/${this.maxRetries})...
+                        </div>
+                    `;
+
+                    // 使用指数退避算法设置重试延迟
+                    const currentDelay = this.retryDelay;
+                    this.retryDelay = Math.min(this.retryDelay * 2, 30000); // 最大延迟30秒
+
+                    // 延迟后重试
+                    setTimeout(() => {
+                        if (this.connectionStatus === 'reconnecting') {
+                            this.connectToServer();
+                        }
+                    }, currentDelay);
+                },
+
+                // 显示连接错误
+                showConnectionError() {
+                    const errorHtml = `
+                        <div class="text-red-500 p-4 bg-red-50 rounded-lg mt-4">
+                            <i class="fa fa-exclamation-triangle mr-2"></i>
+                            连接错误：无法获取服务器响应
+                            <p class="mt-2 text-sm">请检查接口地址是否正确，或服务器是否正在运行</p>
+                            <button 
+                                id="retryButton" 
+                                class="mt-3 px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors duration-200"
+                                @click="resetConnectionState; connectToServer"
+                            >
+                                <i class="fa fa-refresh mr-1"></i> 手动重试
+                            </button>
+                        </div>
+                    `;
+
+                    this.streamHtml += errorHtml;
+                },
+
+                // 连接到服务器
+                connectToServer() {
+                    // 合并输入内容
+                    const message = `${this.input1}\n${this.input2}\n${this.content}`;
+
+                    try {
+                        // 创建新的EventSource连接
+                        this.eventSource = new EventSource(`${this.serverUrl}?prompt=${encodeURIComponent(message)}`);
+
+                        // 记录连接时间
+                        this.lastActivity = Date.now();
+                        this.resultStatus = 'streaming';
+
+                        // 处理SSE消息
+                        this.eventSource.onmessage = (event) => {
+                            // 更新最后活动时间
+                            this.lastActivity = Date.now();
+
+                            try {
+                                // 尝试解析JSON格式数据
+                                const { text } = JSON.parse(event.data);
+
+                                // 更新完整响应
+                                this.fullResponse += text;
+
+                                // 转换markdown为HTML并显示在流式区域
+                                const htmlContent = marked.parse(this.fullResponse);
+                                this.streamHtml = htmlContent;
+
+                                // 自动滚动到底部
+                                this.$nextTick(() => {
+                                    const streamElement = document.getElementById('streamContent');
+                                    if (streamElement) {
+                                        streamElement.scrollTop = streamElement.scrollHeight;
+                                    }
+                                });
+
+                                // 尝试解析JSON数据
+                                this.extractJsonFromResponse();
+
+                            } catch (error) {
+                                // 处理非JSON格式数据（纯文本流）
+                                this.fullResponse += event.data;
+
+                                // 转换markdown为HTML并显示
+                                const htmlContent = marked.parse(this.fullResponse);
+                                this.streamHtml = htmlContent;
+
+                                // 自动滚动到底部
+                                this.$nextTick(() => {
+                                    const streamElement = document.getElementById('streamContent');
+                                    if (streamElement) {
+                                        streamElement.scrollTop = streamElement.scrollHeight;
+                                    }
+                                });
+                            }
+
+                            // 如果连接状态不是connected，更新为connected
+                            if (this.connectionStatus !== 'connected') {
+                                this.resetConnectionState();
+
+                                // 连接恢复时添加提示
+                                this.streamHtml += `
+                                    <div class="text-green-500 italic mt-4 p-2 bg-green-50 rounded">
+                                        <i class="fa fa-check-circle mr-1"></i> 连接已恢复
+                                    </div>
+                                `;
+                            }
+                        };
+
+                        // 处理连接关闭事件
+                        // this.eventSource.addEventListener('close', () => {
+                        //     // 更新结果区域
+                        //     this.responseHtml = marked.parse(this.fullResponse);
+                        //     this.resultStatus = 'completed';
+                        //     this.isLoading = false;
+
+                        //     // 尝试提取JSON数据
+                        //     this.extractJsonFromResponse();
+
+                        //     // 自动下载Excel
+                        //     if (this.jsonData) {
+                        //         this.downloadExcel();
+                        //     }
+
+                        //     // 关闭连接
+                        //     if (this.eventSource) {
+                        //         this.eventSource.close();
+                        //         this.eventSource = null;
+                        //     }
+                        // });
+
+                        // 处理连接打开事件
+                        this.eventSource.onopen = () => {
+                            this.lastActivity = Date.now();
+                            this.updateConnectionStatus('connected');
+                            this.retryCount = 0;
+
+                            // 重置流式区域（如果是重连）
+                            if (this.retryCount > 0) {
+                                this.streamHtml = this.streamHtml.replace(/<div class="text-amber-500 italic mt-4 p-2 bg-amber-50 rounded">.*?<\/div>/g, '');
+                                this.streamHtml += `
+                                    <div class="text-green-500 italic mt-4 p-2 bg-green-50 rounded">
+                                        <i class="fa fa-check-circle mr-1"></i> 连接已恢复
+                                    </div>
+                                `;
+                            }
+                        };
+
+                        // 处理连接错误
+                        this.eventSource.onerror = (error) => {
+                            console.error('EventSource error:', error);
+                            // this.handleConnectionError();
+                        };
+
+                    } catch (error) {
+                        console.error('Failed to create EventSource:', error);
+                        // this.handleConnectionError();
+                    }
+                },
+
+                // 从响应中提取JSON数据
+                extractJsonFromResponse() {
+                    try {
+                        // 使用正则表达式提取JSON代码块
+                        const jsonRegex = /```json\n([\s\S]*?)\n```/;
+                        const match = this.fullResponse.match(jsonRegex);
+
+                        if (match && match[1]) {
+                            const jsonStr = match[1];
+                            this.jsonData = JSON.parse(jsonStr);
+                            console.log('成功解析JSON数据:', this.jsonData);
+                        }
+                    } catch (error) {
+                        console.warn('JSON解析失败:', error);
+                    }
+                },
+
+                // 下载Excel文件
+                downloadExcel() {
+                    this.responseHtml = marked.parse(this.fullResponse);
+                    this.resultStatus = 'completed';
+                    this.isLoading = false;
+
+                    // 尝试提取JSON数据
+                    this.extractJsonFromResponse();
+
+                    if (!this.jsonData || !this.jsonData.content || !this.jsonData.content.testCases) {
+                        console.warn('没有可用的测试用例数据');
+                        return;
+                    }
+
+                    const testCases = this.jsonData.content.testCases;
+
+                    // CSV表头
+                    const headers = [
+                        '用例编号', '子模块', '子功能', '测试项',
+                        '用例名称', '用例等级', '前置条件', '测试步骤',
+                        '测试数据', '预期结果', '测试类型'
+                    ];
+
+                    // 创建CSV内容
+                    let csvContent = headers.join(',') + '\n';
+
+                    // 添加每一行数据
+                    testCases.forEach(tc => {
+                        const row = [
+                            tc.id,
+                            tc.module,
+                            tc.function,
+                            tc.testItem,
+                            tc.name,
+                            tc.priority,
+                            tc.preconditions,
+                            tc.steps.replace(/\n/g, '; '),  // 替换换行符为分号
+                            tc.testData.replace(/\n/g, '; '),
+                            tc.expected,
+                            tc.testType
+                        ];
+
+                        // 转义特殊字符并添加引号
+                        const escapedRow = row.map(field => {
+                            if (typeof field === 'string' && (field.includes(',') || field.includes('"') || field.includes('\n'))) {
+                                return `"${field.replace(/"/g, '""')}"`;
+                            }
+                            return field;
+                        });
+
+                        csvContent += escapedRow.join(',') + '\n';
+                    });
+
+                    // 创建Blob对象
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+
+                    // 创建下载链接
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.setAttribute('download', '测试用例.csv');
+
+                    // 添加到文档并触发下载
+                    document.body.appendChild(link);
+                    link.click();
+
+                    // 清理
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+
+                    console.log('Excel文件下载完成');
+                },
+
+                // 发送消息
+                sendMessage() {
+                    // 验证输入
+                    if (!this.input1.trim() && !this.input2.trim() && !this.content.trim()) {
+                        [document.getElementById('input1'), document.getElementById('input2'), document.getElementById('content')].forEach(el => {
+                            el.classList.add('border-red-500');
+                            setTimeout(() => {
+                                el.classList.remove('border-red-500');
+                            }, 2000);
+                        });
+                        return;
+                    }
+
+                    // 显示流式响应区域
+                    this.showStreamDisplay = true;
+                    this.streamHtml = '<div class="text-gray-500 italic">正在连接服务器...</div>';
+                    this.hasResponse = true;
+                    this.fullResponse = '';
+                    this.jsonData = null;
+                    this.resultStatus = 'streaming';
+
+                    // 重置连接状态
+                    this.resetConnectionState();
+
+                    // 关闭可能存在的旧连接
+                    if (this.eventSource) {
+                        this.eventSource.close();
+                    }
+
+                    // 清除之前的定时器
+                    if (this.connectionTimer) {
+                        clearInterval(this.connectionTimer);
+                    }
+
+                    if (this.heartbeatTimer) {
+                        clearInterval(this.heartbeatTimer);
+                    }
+
+                    // 设置连接检查定时器（每5秒检查一次）
+                    this.connectionTimer = setInterval(() => {
+                        this.checkConnection();
+                    }, 5000);
+
+                    // 设置心跳定时器
+                    this.heartbeatTimer = setInterval(() => {
+                        this.sendHeartbeat();
+                    }, this.heartbeatInterval);
+
+                    // 连接到服务器
+                    this.isLoading = true;
+                    this.connectToServer();
+
+                    // 显示发送成功消息
+                    this.showResponseMessage = true;
+                    setTimeout(() => {
+                        this.showResponseMessage = false;
+                    }, 3000);
+                },
+
+                // 停止流式响应
+                stopStreaming() {
+                    if (this.eventSource) {
+                        this.eventSource.close();
+                        this.eventSource = null;
+                    }
+
+                    // 清除定时器
+                    if (this.connectionTimer) {
+                        clearInterval(this.connectionTimer);
+                        this.connectionTimer = null;
+                    }
+
+                    if (this.heartbeatTimer) {
+                        clearInterval(this.heartbeatTimer);
+                        this.heartbeatTimer = null;
+                    }
+
+                    // 更新结果区域
+                    this.responseHtml = marked.parse(this.fullResponse);
+                    this.resultStatus = 'completed';
+
+                    this.streamHtml += `
+                        <div class="text-gray-500 italic mt-4 pt-4 border-t border-gray-200">
+                            <i class="fa fa-pause-circle mr-1"></i>
+                            响应已停止
+                        </div>
+                    `;
+
+                    this.updateConnectionStatus('disconnected');
+                    this.isLoading = false;
+
+                    // 尝试提取JSON数据
+                    this.extractJsonFromResponse();
+                },
+
+                // 复制流式响应内容
+                copyStreamContent() {
+                    const streamElement = document.getElementById('streamContent');
+                    if (!streamElement) return;
+
+                    const textContent = streamElement.textContent.trim();
+
+                    if (textContent) {
+                        navigator.clipboard.writeText(textContent).then(() => {
+                            // 显示复制成功提示
+                            const copyBtn = document.getElementById('copyStreamBtn');
+                            if (!copyBtn) return;
+
+                            const originalText = copyBtn.innerHTML;
+                            copyBtn.innerHTML = '<i class="fa fa-check mr-1"></i> 已复制';
+                            copyBtn.classList.add('bg-green-100', 'text-green-600');
+
+                            // 3秒后恢复原状
+                            setTimeout(() => {
+                                copyBtn.innerHTML = originalText;
+                                copyBtn.classList.remove('bg-green-100', 'text-green-600');
+                            }, 3000);
+                        });
+                    }
+                },
+
+                // 重置表单
+                resetForm() {
+                    this.input1 = '';
+                    this.input2 = '';
+                    this.content = '';
+                    this.fullResponse = '';
+                    this.jsonData = null;
+                    this.responseHtml = '<div class="text-center py-8 text-gray-400"><i class="fa fa-file-text-o text-3xl mb-3"></i><p>填写内容并点击"发送并预览"按钮</p></div>';
+                    this.streamHtml = '<div class="text-gray-500 italic">等待服务器响应...</div>';
+                    this.showStreamDisplay = false;
+                    this.hasResponse = false;
+                    this.resultStatus = 'idle';
+
+                    // 关闭连接
+                    if (this.eventSource) {
+                        this.eventSource.close();
+                        this.eventSource = null;
+                    }
+
+                    // 清除定时器
+                    if (this.connectionTimer) {
+                        clearInterval(this.connectionTimer);
+                        this.connectionTimer = null;
+                    }
+
+                    if (this.heartbeatTimer) {
+                        clearInterval(this.heartbeatTimer);
+                        this.heartbeatTimer = null;
+                    }
+
+                    // 重置连接状态
+                    this.resetConnectionState();
+
+                    // 调整文本区域高度
+                    ['input1', 'input2', 'content'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) {
+                            el.style.height = 'auto';
+                            el.style.height = (el.scrollHeight > 200 ? 200 : el.scrollHeight) + 'px';
+                        }
+                    });
+                },
+
+                // 复制结果
+                copyResult() {
+                    const resultElement = document.getElementById('resultDisplay');
+                    if (!resultElement) return;
+
+                    const textContent = resultElement.textContent.trim();
+
+                    // 复制到剪贴板
+                    navigator.clipboard.writeText(textContent).then(() => {
+                        // 显示复制成功提示
+                        const copyBtn = document.getElementById('copyBtn');
+                        if (!copyBtn) return;
+
+                        const originalText = copyBtn.innerHTML;
+                        copyBtn.innerHTML = '<i class="fa fa-check mr-1"></i> 已复制';
+                        copyBtn.classList.add('bg-green-100', 'text-green-600');
+
+                        // 3秒后恢复原状
+                        setTimeout(() => {
+                            copyBtn.innerHTML = originalText;
+                            copyBtn.classList.remove('bg-green-100', 'text-green-600');
+                        }, 3000);
+                    });
+                }
+            },
+            mounted() {
+                // 初始化文本区域高度
+                ['input1', 'input2', 'content'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.style.height = 'auto';
+                        el.style.height = (el.scrollHeight > 200 ? 200 : el.scrollHeight) + 'px';
+                    }
+                });
+
+                // 添加动画样式
+                const style = document.createElement('style');
+                style.textContent = `
+                    @keyframes fadeIn {
+                        from { opacity: 0; transform: translateY(10px); }
+                        to { opacity: 1; transform: translateY(0); }
+                    }
+                    @keyframes pulse {
+                        0%, 100% { opacity: 1; }
+                        50% { opacity: 0.5; }
+                    }
+                    .animate-fadeIn {
+                        animation: fadeIn 0.3s ease-out forwards;
+                    }
+                    .animate-pulse {
+                        animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+                    }
+                    .opacity-0 {
+                        opacity: 0;
+                        transition: opacity 0.3s ease;
+                    }
+                `;
+                document.head.appendChild(style);
+            },
+            beforeUnmount() {
+                // 页面卸载时关闭连接
+                if (this.eventSource) {
+                    this.eventSource.close();
+                }
+
+                // 清除定时器
+                if (this.connectionTimer) {
+                    clearInterval(this.connectionTimer);
+                }
+
+                if (this.heartbeatTimer) {
+                    clearInterval(this.heartbeatTimer);
+                }
+            }
+        });
+
+        // 挂载应用
+        app.mount('#app');
+    </script>
+</body>
+
+</html>
+    
